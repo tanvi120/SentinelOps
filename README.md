@@ -203,10 +203,19 @@ python -m database.test_connection   # needs PostgreSQL
 - Only the read-only `MEMORY_DIAGNOSTICS` action is executable.
 - No automated tests.
 
-## Team and contributors
+## Team
 
-- Siddhesh – original implementation
-- Add the repository owner and any other contributors here.
+### Siddhesh — Lead Developer
+- Backend development and system implementation
+- AI-powered root cause analysis
+- Incident monitoring and remediation workflows
+- Testing, debugging and deployment
+
+### Tanvi — Co-Developer
+- System architecture and technical planning
+- Data engineering and database design
+- Integration strategy
+- Code reviews and validation
 
 ## License
 
