@@ -212,7 +212,7 @@ pip install pytest
 python -m pytest
 ```
 
-Frontend: `cd frontend && npm ci && npm run typecheck && npm run build`.
+Frontend: `cd frontend && npm ci && npm run typecheck && npm test && npm run build`. `npm test` runs Vitest routing/auth/role tests against an in-memory fake backend.
 The root-level `test_*.py` files and `database/test_connection.py` are **manual connectivity scripts**. They run on import, call real external services or your database, and are not pytest tests:
 
 ```bash
