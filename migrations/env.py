@@ -5,6 +5,8 @@ from sqlalchemy import pool
 
 from alembic import context
 
+from models import *
+
 from database.connection import Base
 from core.config import settings
 
