@@ -1,3 +1,4 @@
+
 from datetime import datetime, timezone
 
 from sqlalchemy import (
@@ -7,6 +8,8 @@ from sqlalchemy import (
     Text,
     DateTime,
     ForeignKey,
+    Index,
+    text,
 )
 
 from database.connection import Base
@@ -18,6 +21,15 @@ def utc_now():
 
 class Approval(Base):
     __tablename__ = "approvals"
+
+    __table_args__ = (
+        Index(
+            "uq_approvals_one_pending_per_action",
+            "action_id",
+            unique=True,
+            postgresql_where=text("status = 'PENDING'"),
+        ),
+    )
 
     id = Column(
         Integer,

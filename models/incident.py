@@ -1,3 +1,4 @@
+
 from datetime import datetime, timezone
 
 from sqlalchemy import (
@@ -6,6 +7,8 @@ from sqlalchemy import (
     Text,
     DateTime,
     Index,
+    Integer,
+    ForeignKey,
 )
 
 from database.connection import Base
@@ -21,6 +24,15 @@ class Incident(Base):
     incident_id = Column(
         String(50),
         primary_key=True,
+        index=True
+    )
+
+    # Identifies the monitored application.
+    # NULL is allowed for existing system-level incidents.
+    app_id = Column(
+        Integer,
+        ForeignKey("monitored_apps.id", ondelete="SET NULL"),
+        nullable=True,
         index=True
     )
 
