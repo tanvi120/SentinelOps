@@ -4,12 +4,17 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from database.connection import get_db
+from core.security import (
+    AuthenticatedUser,
+    require_operator,
+    require_viewer
+)
 
 from services.incident_service import (
     create_incident,
     get_all_incidents,
     get_incident_by_id,
-    update_incident_status
+    update_incident_status,
 )
 
 from services.history_service import get_incident_history
@@ -37,7 +42,6 @@ class IncidentStatusUpdateRequest(BaseModel):
     status: str = Field(
         pattern="^(OPEN|INVESTIGATING|PENDING_APPROVAL|REMEDIATING|VERIFYING|RESOLVED|FAILED)$"
     )
-    performed_by: str = "SYSTEM"
 
 
 class EvidenceCreateRequest(BaseModel):
@@ -52,6 +56,7 @@ class EvidenceCreateRequest(BaseModel):
 @router.post("/")
 def create_new_incident(
     request: IncidentCreateRequest,
+    current_user: AuthenticatedUser = Depends(require_operator),
     db: Session = Depends(get_db)
 ):
     try:
@@ -82,7 +87,10 @@ def create_new_incident(
 
 
 @router.get("/")
-def get_incidents(db: Session = Depends(get_db)):
+def get_incidents(
+    current_user: AuthenticatedUser = Depends(require_viewer),
+    db: Session = Depends(get_db)
+):
     incidents = get_all_incidents(db)
 
     return {
@@ -105,6 +113,7 @@ def get_incidents(db: Session = Depends(get_db)):
 @router.get("/{incident_id}")
 def get_incident(
     incident_id: str,
+    current_user: AuthenticatedUser = Depends(require_viewer),
     db: Session = Depends(get_db)
 ):
     incident = get_incident_by_id(db, incident_id)
@@ -132,6 +141,7 @@ def get_incident(
 def change_incident_status(
     incident_id: str,
     request: IncidentStatusUpdateRequest,
+    current_user: AuthenticatedUser = Depends(require_operator),
     db: Session = Depends(get_db)
 ):
     try:
@@ -143,13 +153,22 @@ def change_incident_status(
                 detail="Incident not found"
             )
 
+        if request.status == "RESOLVED":
+            raise HTTPException(
+                status_code=409,
+                detail=(
+                    "Incidents cannot be resolved directly. Run recovery "
+                    "verification (POST /api/recovery/verify) instead."
+                )
+            )
+
         previous_status = existing_incident.status
 
         incident = update_incident_status(
             db=db,
             incident_id=incident_id,
             new_status=request.status,
-            performed_by=request.performed_by
+            performed_by=current_user.username
         )
 
         return {
@@ -175,6 +194,7 @@ def change_incident_status(
 @router.get("/{incident_id}/history")
 def get_history(
     incident_id: str,
+    current_user: AuthenticatedUser = Depends(require_viewer),
     db: Session = Depends(get_db)
 ):
     incident = get_incident_by_id(db, incident_id)
@@ -209,6 +229,7 @@ def get_history(
 def create_evidence(
     incident_id: str,
     request: EvidenceCreateRequest,
+    current_user: AuthenticatedUser = Depends(require_operator),
     db: Session = Depends(get_db)
 ):
     try:
@@ -257,6 +278,7 @@ def create_evidence(
 @router.get("/{incident_id}/evidence")
 def get_evidence(
     incident_id: str,
+    current_user: AuthenticatedUser = Depends(require_viewer),
     db: Session = Depends(get_db)
 ):
     incident = get_incident_by_id(db, incident_id)

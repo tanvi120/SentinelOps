@@ -1,10 +1,12 @@
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 import json
 
 from database.connection import get_db
+from core.security import AuthenticatedUser, require_admin, require_viewer
+
 from models.execution_record import ExecutionRecord
 
 from services.execution_service import execute_approved_action
@@ -17,12 +19,13 @@ router = APIRouter(
 
 
 class ExecutionRequest(BaseModel):
-    approval_id: str
+    approval_id: str = Field(min_length=1, max_length=100)
 
 
 @router.post("/execute")
 def execute_action(
     request: ExecutionRequest,
+    current_user: AuthenticatedUser = Depends(require_admin),
     db: Session = Depends(get_db)
 ):
     try:
@@ -46,8 +49,10 @@ def execute_action(
                 "action_id": execution.action_id,
                 "approval_id": execution.approval_id,
                 "status": execution.status,
-                "execution_output": json.loads(
-                    execution.execution_output
+                "execution_output": (
+                    json.loads(execution.execution_output)
+                    if execution.execution_output
+                    else None
                 ),
                 "started_at": execution.started_at,
                 "completed_at": execution.completed_at
@@ -67,6 +72,7 @@ def execute_action(
 @router.get("/{execution_id}")
 def get_execution(
     execution_id: str,
+    current_user: AuthenticatedUser = Depends(require_viewer),
     db: Session = Depends(get_db)
 ):
     execution = (
