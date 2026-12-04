@@ -1,10 +1,12 @@
 
 from fastapi import APIRouter, HTTPException, Depends
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 import json
 
 from database.connection import get_db
+from core.security import AuthenticatedUser, require_operator, require_viewer
+
 from services.rca_service import investigate_incident
 from services.investigation_service import (
     save_investigation,
@@ -20,16 +22,25 @@ router = APIRouter(
 
 
 class RCARequest(BaseModel):
-    incident_id: str
-    incident: str
-    evidence: str
+    incident_id: str = Field(min_length=1, max_length=100)
+    incident: str = Field(min_length=1, max_length=10000)
+    evidence: str = Field(min_length=1, max_length=50000)
 
 
 @router.post("/investigate")
 def investigate(
     request: RCARequest,
+    current_user: AuthenticatedUser = Depends(require_operator),
     db: Session = Depends(get_db)
 ):
+    incident_record = get_incident_by_id(db, request.incident_id)
+
+    if not incident_record:
+        raise HTTPException(
+            status_code=404,
+            detail="Incident not found"
+        )
+
     result = investigate_incident(
         incident=request.incident,
         evidence=request.evidence,
@@ -37,7 +48,10 @@ def investigate(
     )
 
     if result.get("status") != "success":
-        raise HTTPException(status_code=500, detail=result)
+        raise HTTPException(
+            status_code=502,
+            detail="AI investigation could not be completed"
+        )
 
     try:
         saved_investigation = save_investigation(
@@ -73,6 +87,7 @@ def investigate(
 @router.get("/{incident_id}")
 def retrieve_investigations(
     incident_id: str,
+    current_user: AuthenticatedUser = Depends(require_viewer),
     db: Session = Depends(get_db)
 ):
     incident = get_incident_by_id(db, incident_id)

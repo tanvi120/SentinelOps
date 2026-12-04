@@ -4,6 +4,7 @@ import threading
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 
 from core.config import settings
 from core.logging_config import logger
@@ -16,6 +17,7 @@ from app.api.approvals import router as approvals_router
 from app.api.execution import router as execution_router
 from app.api.recovery import router as recovery_router
 from app.api.monitored_apps import router as monitored_apps_router
+from app.api.dashboard import router as dashboard_router
 
 from app.monitoring.scheduler import monitoring_scheduler
 from metrics import run_monitoring_loop
@@ -74,6 +76,15 @@ app = FastAPI(
 )
 
 
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=settings.CORS_ALLOWED_ORIGINS,
+    allow_credentials=False,
+    allow_methods=["GET", "POST", "PATCH", "DELETE"],
+    allow_headers=["X-API-Key", "Content-Type"],
+)
+
+
 @app.get("/")
 def home():
     return {
@@ -91,3 +102,4 @@ app.include_router(approvals_router)
 app.include_router(execution_router)
 app.include_router(recovery_router)
 app.include_router(monitored_apps_router)
+app.include_router(dashboard_router)
