@@ -1,3 +1,4 @@
+
 from datetime import datetime, timezone
 
 from sqlalchemy import (
@@ -7,15 +8,33 @@ from sqlalchemy import (
     Text,
     DateTime,
     ForeignKey,
+    Index,
+    text,
 )
 
 from database.connection import Base
 
+
 def utc_now():
     return datetime.now(timezone.utc)
 
+
 class ExecutionRecord(Base):
     __tablename__ = "execution_records"
+
+    __table_args__ = (
+        Index(
+            "uq_execution_one_active_or_success_per_action",
+            "action_id",
+            unique=True,
+            postgresql_where=text(
+                "status IN ('RUNNING', 'SUCCESS')"
+            ),
+            sqlite_where=text(
+                "status IN ('RUNNING', 'SUCCESS')"
+            ),
+        ),
+    )
 
     id = Column(
         Integer,
