@@ -1,4 +1,4 @@
-﻿import pytest
+import pytest
 
 from core.url_security import UnsafeURL, validate_url
 

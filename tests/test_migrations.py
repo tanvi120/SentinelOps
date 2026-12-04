@@ -1,4 +1,4 @@
-﻿"""Alembic chain consistency and constraint behaviour on real PostgreSQL."""
+"""Alembic chain consistency and constraint behaviour on real PostgreSQL."""
 
 import pytest
 from alembic.config import Config

@@ -1,4 +1,4 @@
-﻿"""Server-side recovery verification, history and direct-resolution block."""
+"""Server-side recovery verification, history and direct-resolution block."""
 
 import pytest
 

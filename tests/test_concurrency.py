@@ -1,4 +1,4 @@
-﻿"""Real-PostgreSQL concurrency tests: N threads, each with its own session."""
+"""Real-PostgreSQL concurrency tests: N threads, each with its own session."""
 
 import threading
 

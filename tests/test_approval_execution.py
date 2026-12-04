@@ -1,4 +1,4 @@
-﻿"""Remediation allowlist, approval gate and execution safety."""
+"""Remediation allowlist, approval gate and execution safety."""
 
 from models.execution_record import ExecutionRecord
 from models.incident_history import IncidentHistory
