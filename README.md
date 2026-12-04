@@ -105,7 +105,11 @@ Edit `.env`:
 
 | Variable | Required | Purpose |
 |---|---|---|
-| `GROQ_API_KEY` | Yes | Groq LLM access (`ai_engine.py` raises at import without it) |
+| `ADMIN_API_KEY`, `OPERATOR_API_KEY`, `VIEWER_API_KEY` | Yes | API authentication keys, one per role (see [Authentication](#authentication-breaking-change)). A role whose key is unset cannot authenticate |
+| `CORS_ALLOWED_ORIGINS` | No | Comma-separated browser origins allowed to call the API (default: `http://localhost:5173,http://127.0.0.1:5173`) |
+| `SSRF_ALLOWED_HOSTS` | No | Hostnames allowed to resolve to private/loopback IPs, e.g. a local demo app (default: none) |
+| `DEMO_REMEDIATION_TARGETS` | No | `host:port` pairs the `RESET_DEMO_APP` action may contact (default: `127.0.0.1:9000`) |
+| `GROQ_API_KEY` | No | Enables AI root-cause analysis. The app starts without it; `/api/rca/investigate` fails with a clear error until it is set |
 | `DB_USER`, `DB_PASSWORD`, `DB_HOST`, `DB_PORT`, `DB_NAME` | Yes | PostgreSQL connection (defaults: `postgres`, none, `localhost`, `5432`, `sentinelops`) |
 | `OLOSTEP_API_KEY` | No | Only for `olostep_research.py` / `test_olostep.py` |
 | `GEMINI_API_KEY` | No | Only for `test_gemini.py` |
@@ -169,12 +173,47 @@ Route groups (see the Swagger UI for exact request/response schemas):
 | `/api/remediation` | `POST /create`, `GET /{incident_id}` |
 | `/api/approvals` | `POST /request`, `GET /{id}`, `POST /{id}/approve`, `POST /{id}/reject` |
 | `/api/execution` | `POST /execute`, `GET /{id}` |
-| `/api/recovery` | `POST /verify`, `GET /{incident_id}` |
+| `/api/recovery` | `POST /verify`, `GET /{incident_id}` (history; `200` with an empty list when there are no records, `404` only if the incident does not exist) |
+| `/api/dashboard` | `GET /overview`, `/applications`, `/incidents`, `/health-history` |
 | `/api/monitored-apps` | `POST /`, `GET /`, `GET`/`PATCH`/`DELETE /{id}`, `GET /{id}/health`, `GET /{id}/history` |
 
+### Authentication (breaking change)
+
+Every route except `GET /` and `GET /health` now requires an `X-API-Key` header. The key identifies the caller's role; permissions are enforced server-side. A missing or wrong key returns `401`, an insufficient role returns `403`.
+
+| Role | May do |
+|---|---|
+| `VIEWER` | All read-only `GET` routes |
+| `OPERATOR` | Viewer + create incidents/evidence, change incident status, create remediation actions, request approvals, verify recovery, create/update monitored apps, run RCA |
+| `ADMIN` | Operator + approve/reject approvals, execute approved actions, delete monitored apps |
+
+The acting user in audit records (`requested_by`, `decided_by`, `performed_by`) is taken from the authenticated key (`admin` / `operator` / `viewer`). Any such field in a request body is ignored. Migrating clients: generate three keys, set them in `.env`, and send `X-API-Key` on every call.
+
+### Recovery verification and resolving incidents
+
+- `POST /api/recovery/verify` takes only `incident_id`, `execution_id` and an optional `manual_observation`. Recovery is decided from a fresh server-side health check (for incidents linked to a monitored app) or fresh server-side host metrics (for host incidents). The previous client-supplied `before_metrics`, `after_metrics`, `application_healthy` and threshold fields were removed; a manual observation is stored for audit but never counts as proof.
+- `PATCH /api/incidents/{id}/status` with `RESOLVED` now returns `409`; resolve by verifying recovery.
+- `GET /api/recovery/{incident_id}` remains the recovery-history endpoint.
+
+### Remediation safety
+
+Only the allowlisted action types `MEMORY_DIAGNOSTICS` and `RESET_DEMO_APP` can be created (anything else is rejected with `422`; no shell commands are accepted or generated). Every action requires approval. `RESET_DEMO_APP` may only contact an exact `host:port` in `DEMO_REMEDIATION_TARGETS`, derived from the incident's own monitored application and re-validated at execution time.
+
+### Upgrading an existing database
+
+Migrations add partial unique indexes (one `PENDING` approval per action; one `RUNNING`/`SUCCESS` execution per action). If your database already contains duplicates, `alembic upgrade head` fails and rolls back cleanly (`Key (action_id)=... is duplicated`). Resolve the duplicate rows (e.g. mark the extra approvals `REJECTED`), then re-run.
 ## Testing
 
-There is currently **no automated test suite**: `tests/` contains only an empty `__init__.py`. The `test_*.py` files in the project root and `database/test_connection.py` are **manual connectivity scripts**. They run on import, call real external services or your database, and are not pytest tests:
+The automated suite lives in `tests/` (pytest). Database tests (concurrency, migrations, recovery, authorization) need a **throwaway** PostgreSQL server: the test database `TEST_DB_NAME` (default `sentinelops_pytest`) is dropped and recreated, so never point it at real data. They skip automatically if no server is reachable.
+
+```bash
+pip install pytest
+# TEST_DB_HOST / TEST_DB_PORT / TEST_DB_USER / TEST_DB_PASSWORD / TEST_DB_NAME
+python -m pytest
+```
+
+Frontend: `cd frontend && npm ci && npm run typecheck && npm run build`.
+The root-level `test_*.py` files and `database/test_connection.py` are **manual connectivity scripts**. They run on import, call real external services or your database, and are not pytest tests:
 
 ```bash
 python test_groq.py                  # needs GROQ_API_KEY

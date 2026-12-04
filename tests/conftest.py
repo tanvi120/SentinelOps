@@ -1,4 +1,4 @@
-﻿"""Shared fixtures.
+"""Shared fixtures.
 
 Database tests run against a dedicated PostgreSQL database that is dropped,
 recreated and migrated with Alembic at the start of the session. Point them at

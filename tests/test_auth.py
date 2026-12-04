@@ -1,4 +1,4 @@
-﻿"""Authentication and role-based authorization, enforced server-side."""
+"""Authentication and role-based authorization, enforced server-side."""
 
 import pytest
 

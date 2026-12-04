@@ -1,4 +1,4 @@
-﻿"""Persistent monitoring state: survives across sessions and is released on resolve."""
+"""Persistent monitoring state: survives across sessions and is released on resolve."""
 
 from models.monitoring_state import MonitoringState
 from services.monitoring_state_service import (

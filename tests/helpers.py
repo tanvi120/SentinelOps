@@ -1,4 +1,4 @@
-﻿"""Factories for building domain objects directly through the service layer."""
+"""Factories for building domain objects directly through the service layer."""
 
 from models.execution_record import ExecutionRecord
 from models.monitored_app import MonitoredApp
