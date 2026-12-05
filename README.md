@@ -204,11 +204,11 @@ Only the allowlisted action types `MEMORY_DIAGNOSTICS` and `RESET_DEMO_APP` can 
 Migrations add partial unique indexes (one `PENDING` approval per action; one `RUNNING`/`SUCCESS` execution per action). If your database already contains duplicates, `alembic upgrade head` fails and rolls back cleanly (`Key (action_id)=... is duplicated`). Resolve the duplicate rows (e.g. mark the extra approvals `REJECTED`), then re-run.
 ## Testing
 
-The automated suite lives in `tests/` (pytest). Database tests (concurrency, migrations, recovery, authorization) need a **throwaway** PostgreSQL server: the test database `TEST_DB_NAME` (default `sentinelops_pytest`) is dropped and recreated, so never point it at real data. They skip automatically if no server is reachable.
+The automated suite lives in `tests/` (pytest). Database tests (concurrency, migrations, recovery, authorization) need a **throwaway** PostgreSQL server and **explicit** configuration; there are no defaults. The test database is dropped and recreated, so the suite fails closed: it refuses to run unless `TEST_DB_NAME` ends in `_test`, `TEST_DB_HOST` is loopback, and `TEST_DB_PORT` is set and is **not 5432**. Missing or unsafe settings make the database tests error before any connection is opened. Start an isolated PostgreSQL instance on another port (for example 55432) and run:
 
 ```bash
 pip install pytest
-# TEST_DB_HOST / TEST_DB_PORT / TEST_DB_USER / TEST_DB_PASSWORD / TEST_DB_NAME
+export TEST_DB_HOST=127.0.0.1 TEST_DB_PORT=55432 TEST_DB_USER=postgres TEST_DB_NAME=sentinelops_test  # TEST_DB_PASSWORD optional
 python -m pytest
 ```
 
