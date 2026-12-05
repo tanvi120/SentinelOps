@@ -4,6 +4,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from database.connection import get_db
+from core.security import AuthenticatedUser, require_operator, require_viewer, require_admin
 
 from services.approval_service import (
     create_approval_request,
@@ -19,22 +20,21 @@ router = APIRouter(
 
 
 class ApprovalRequest(BaseModel):
-    incident_id: str
-    action_id: str
-    requested_by: str = "ADMIN"
+    incident_id: str = Field(min_length=1, max_length=100)
+    action_id: str = Field(min_length=1, max_length=100)
 
 
 class ApprovalDecisionRequest(BaseModel):
     decision: str = Field(
         pattern="^(APPROVED|REJECTED)$"
     )
-    decided_by: str = "ADMIN"
-    comments: str | None = None
+    comments: str | None = Field(default=None, max_length=2000)
 
 
 @router.post("/request")
 def request_approval(
     request: ApprovalRequest,
+    current_user: AuthenticatedUser = Depends(require_operator),
     db: Session = Depends(get_db)
 ):
     try:
@@ -42,7 +42,7 @@ def request_approval(
             db=db,
             incident_id=request.incident_id,
             action_id=request.action_id,
-            requested_by=request.requested_by
+            requested_by=current_user.username
         )
 
         if not approval:
@@ -77,6 +77,7 @@ def request_approval(
 @router.get("/{approval_id}")
 def get_approval(
     approval_id: str,
+    current_user: AuthenticatedUser = Depends(require_viewer),
     db: Session = Depends(get_db)
 ):
     approval = get_approval_by_id(db, approval_id)
@@ -107,6 +108,7 @@ def get_approval(
 def approve_request(
     approval_id: str,
     request: ApprovalDecisionRequest,
+    current_user: AuthenticatedUser = Depends(require_admin),
     db: Session = Depends(get_db)
 ):
     if request.decision != "APPROVED":
@@ -116,9 +118,10 @@ def approve_request(
         )
 
     return process_decision(
-        db,
-        approval_id,
-        request
+        db=db,
+        approval_id=approval_id,
+        request=request,
+        current_user=current_user
     )
 
 
@@ -126,6 +129,7 @@ def approve_request(
 def reject_request(
     approval_id: str,
     request: ApprovalDecisionRequest,
+    current_user: AuthenticatedUser = Depends(require_admin),
     db: Session = Depends(get_db)
 ):
     if request.decision != "REJECTED":
@@ -135,20 +139,26 @@ def reject_request(
         )
 
     return process_decision(
-        db,
-        approval_id,
-        request
+        db=db,
+        approval_id=approval_id,
+        request=request,
+        current_user=current_user
     )
 
 
-def process_decision(db, approval_id, request):
+def process_decision(
+    db: Session,
+    approval_id: str,
+    request: ApprovalDecisionRequest,
+    current_user: AuthenticatedUser
+):
 
     try:
         approval, message = decide_approval(
             db=db,
             approval_id=approval_id,
             decision=request.decision,
-            decided_by=request.decided_by,
+            decided_by=current_user.username,
             comments=request.comments
         )
 

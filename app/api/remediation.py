@@ -1,9 +1,17 @@
 
+from typing import Literal
+
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from database.connection import get_db
+from core.security import AuthenticatedUser, require_operator, require_viewer
+from services.execution_service import (
+    RemediationRefused,
+    resolve_demo_reset_target
+)
+
 from services.remediation_service import (
     create_remediation_action,
     get_incident_remediation_actions
@@ -17,24 +25,29 @@ router = APIRouter(
 
 
 class RemediationRequest(BaseModel):
-    incident_id: str
-    root_cause: str
-    action_type: str
-    description: str
-    expected_outcome: str
-    risk_level: str = Field(
-        pattern="^(LOW|MEDIUM|HIGH|CRITICAL)$"
-    )
-    prerequisites: str
-    rollback_instructions: str
-    requires_approval: bool = True
+    incident_id: str = Field(min_length=1, max_length=100)
+    # Only allow-listed, non-shell action types are accepted (enforced again at execution).
+    action_type: Literal["MEMORY_DIAGNOSTICS", "RESET_DEMO_APP"] = "MEMORY_DIAGNOSTICS"
+    root_cause: str = Field(min_length=1, max_length=5000)
+    description: str = Field(min_length=1, max_length=5000)
+    expected_outcome: str = Field(min_length=1, max_length=2000)
+    prerequisites: str = Field(min_length=1, max_length=2000)
+    rollback_instructions: str = Field(min_length=1, max_length=2000)
 
 
 @router.post("/create")
 def create_action(
     request: RemediationRequest,
+    current_user: AuthenticatedUser = Depends(require_operator),
     db: Session = Depends(get_db)
 ):
+    if request.action_type == "RESET_DEMO_APP":
+        # Refuse early unless the incident's app is on the demo allowlist.
+        try:
+            resolve_demo_reset_target(db, request.incident_id)
+        except RemediationRefused as refusal:
+            raise HTTPException(status_code=400, detail=str(refusal))
+
     try:
         action = create_remediation_action(
             db=db,
@@ -43,10 +56,10 @@ def create_action(
             action_type=request.action_type,
             description=request.description,
             expected_outcome=request.expected_outcome,
-            risk_level=request.risk_level,
+            risk_level="MEDIUM" if request.action_type == "RESET_DEMO_APP" else "LOW",
             prerequisites=request.prerequisites,
             rollback_instructions=request.rollback_instructions,
-            requires_approval=request.requires_approval
+            requires_approval=True
         )
 
         if not action:
@@ -82,6 +95,7 @@ def create_action(
 @router.get("/{incident_id}")
 def get_remediation_actions(
     incident_id: str,
+    current_user: AuthenticatedUser = Depends(require_viewer),
     db: Session = Depends(get_db)
 ):
     actions = get_incident_remediation_actions(

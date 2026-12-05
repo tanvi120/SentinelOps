@@ -2,20 +2,29 @@
 from sqlalchemy.orm import Session
 
 from models.monitored_app import MonitoredApp
+
 from schemas.monitored_app import (
     MonitoredAppCreate,
     MonitoredAppUpdate
 )
+
+from core.config import settings
+from core.url_security import validate_url
 
 
 def create_monitored_app(
     db: Session,
     app_data: MonitoredAppCreate
 ):
-    """Register a new application for monitoring."""
+    """Register a new application after validating its URL."""
+
+    validate_url(
+        app_data.health_url,
+        allowed_hosts=settings.SSRF_ALLOWED_HOSTS
+    )
 
     monitored_app = MonitoredApp(
-        **app_data.dict()
+        **app_data.model_dump()
     )
 
     try:
@@ -68,9 +77,15 @@ def update_monitored_app(
     if not monitored_app:
         return None
 
-    update_data = app_data.dict(
+    update_data = app_data.model_dump(
         exclude_unset=True
     )
+
+    if update_data.get("health_url") is not None:
+        validate_url(
+            update_data["health_url"],
+            allowed_hosts=settings.SSRF_ALLOWED_HOSTS
+        )
 
     for key, value in update_data.items():
         setattr(monitored_app, key, value)
