@@ -2,7 +2,7 @@
 
 SentinelOps is an AI-assisted SRE ("on-call engineer") backend built for the Homingo Hackathon. It watches system metrics and registered applications, records incidents with evidence, asks an LLM (Groq) for a root-cause analysis, proposes remediation, and gates any action behind explicit human approval before verifying recovery.
 
-> **Status:** hackathon prototype. It runs locally against PostgreSQL. It has no authentication on its API and no automated test suite yet (see [Limitations](#limitations)).
+> **Status:** hackathon prototype. It runs locally against PostgreSQL. API access is protected by role-based API keys (see [Authentication](#authentication-breaking-change)) and the backend and frontend have automated test suites (see [Testing](#testing)). See [Limitations](#limitations) for what is not covered.
 
 ## Problem statement
 
@@ -79,7 +79,8 @@ SentinelOps/
 ## Prerequisites
 
 - Python 3.12 (developed and tested with 3.12.6)
-- PostgreSQL (a local server you can create a database on)
+- PostgreSQL (a local server you can create a database on). The application itself does not need a specific newer version, but the database-backed tests require **PostgreSQL 13 or newer** (they use `DROP DATABASE ... WITH (FORCE)`)
+- Node.js and npm, for the frontend
 - A [Groq](https://console.groq.com) API key (required – the application will not start without it)
 
 ## Installation
@@ -204,15 +205,22 @@ Only the allowlisted action types `MEMORY_DIAGNOSTICS` and `RESET_DEMO_APP` can 
 Migrations add partial unique indexes (one `PENDING` approval per action; one `RUNNING`/`SUCCESS` execution per action). If your database already contains duplicates, `alembic upgrade head` fails and rolls back cleanly (`Key (action_id)=... is duplicated`). Resolve the duplicate rows (e.g. mark the extra approvals `REJECTED`), then re-run.
 ## Testing
 
-The automated suite lives in `tests/` (pytest). Database tests (concurrency, migrations, recovery, authorization) need a **throwaway** PostgreSQL server: the test database `TEST_DB_NAME` (default `sentinelops_pytest`) is dropped and recreated, so never point it at real data. They skip automatically if no server is reachable.
+The backend suite lives in `tests/` (pytest). Database-backed tests (concurrency, migrations, recovery, authorization) need a **throwaway PostgreSQL 13+ server** and **explicit** configuration; there are no defaults. The test database is dropped and recreated, so the suite fails closed (`tests/db_safety.py`, covered by `tests/test_db_safety.py`). It refuses to run unless all of the following hold:
+
+- `TEST_DB_NAME`, `TEST_DB_HOST`, `TEST_DB_PORT` and `TEST_DB_USER` are all set (`TEST_DB_PASSWORD` is optional).
+- `TEST_DB_NAME` matches `^[a-z][a-z0-9_]*_test$` (for example `sentinelops_test`).
+- `TEST_DB_HOST` is a loopback address (`127.0.0.1`, `localhost` or `::1`).
+- `TEST_DB_PORT` is a valid non-privileged port and is **never 5432**.
+
+Missing or unsafe settings make the database tests error before any connection is opened. If the settings are valid but no server is reachable on that port, the database tests are skipped. Start an isolated PostgreSQL instance on another port (for example 25432) and run:
 
 ```bash
-pip install pytest
-# TEST_DB_HOST / TEST_DB_PORT / TEST_DB_USER / TEST_DB_PASSWORD / TEST_DB_NAME
+pip install -r requirements.txt pytest
+export TEST_DB_HOST=127.0.0.1 TEST_DB_PORT=25432 TEST_DB_USER=postgres TEST_DB_NAME=sentinelops_test  # TEST_DB_PASSWORD optional
 python -m pytest
 ```
 
-Frontend: `cd frontend && npm ci && npm run typecheck && npm run build`.
+Frontend: `cd frontend && npm ci && npm run typecheck && npm test && npm run build`. `npm test` runs Vitest routing/auth/role tests against an in-memory fake backend.
 The root-level `test_*.py` files and `database/test_connection.py` are **manual connectivity scripts**. They run on import, call real external services or your database, and are not pytest tests:
 
 ```bash
@@ -237,10 +245,10 @@ python -m database.test_connection   # needs PostgreSQL
 
 ## Limitations
 
-- No authentication or authorisation on the API (`core/security.py` has a helper that is not wired into any route).
+- Authentication is a static API key per role (`X-API-Key`, configured in `.env`); there are no user accounts, sessions, key rotation or per-user audit identities beyond the three role names.
 - Several legacy root-level modules use local `.jsonl` / `.log` files in the working directory; these runtime files are git-ignored.
-- Only the read-only `MEMORY_DIAGNOSTICS` action is executable.
-- No automated tests.
+- Only the allowlisted `MEMORY_DIAGNOSTICS` and `RESET_DEMO_APP` actions are executable.
+- Frontend tests run against an in-memory fake backend; there are no browser/end-to-end tests against the real API.
 
 ## Team
 
