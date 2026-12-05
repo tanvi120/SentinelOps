@@ -19,17 +19,30 @@ Rules (all unconditional, there is no override):
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Callable, Mapping
 
 FORBIDDEN_PORTS = frozenset({5432})
 ALLOWED_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
+EXPECTED_DRIVERNAME = "postgresql+psycopg"
 TEST_DB_NAME_PATTERN = re.compile(r"^[a-z][a-z0-9_]{0,50}_test$")
 REQUIRED_VARIABLES = ("TEST_DB_NAME", "TEST_DB_HOST", "TEST_DB_PORT", "TEST_DB_USER")
 
 
 class UnsafeTestDatabaseConfig(Exception):
-    """Raised when the test database configuration is missing or unsafe."""
+    """Raised when the test database configuration is missing or unsafe.
+
+    ``missing`` lists the exact required variables that were unset or blank
+    (empty tuple for any other kind of rejection).
+    """
+
+    def __init__(self, message: str, missing: tuple = ()):
+        super().__init__(message)
+        self.missing = tuple(missing)
+
+
+class ServerUnavailable(Exception):
+    """The validated, isolated test server could not be reached."""
 
 
 @dataclass(frozen=True)
@@ -40,7 +53,7 @@ class TestDbConfig:
     host: str
     port: int
     user: str
-    password: str
+    password: str = field(default="", repr=False)  # never shown in repr/str/tracebacks
 
 
 def validate_database_name(name: str) -> str:
@@ -74,14 +87,15 @@ def validate_port(raw: object) -> int:
 
 def load_test_db_config(env: Mapping[str, str]) -> TestDbConfig:
     """Validate TEST_DB_* settings. Pure: never connects to anything."""
-    missing = [v for v in REQUIRED_VARIABLES if not (env.get(v) or "").strip()]
+    missing = tuple(v for v in REQUIRED_VARIABLES if not (env.get(v) or "").strip())
     if missing:
         raise UnsafeTestDatabaseConfig(
             "Database tests require explicit configuration; missing: "
             + ", ".join(missing)
-            + ". There are no defaults. Point them at a throwaway PostgreSQL "
-            "instance, e.g. TEST_DB_HOST=127.0.0.1 TEST_DB_PORT=55432 "
-            "TEST_DB_USER=postgres TEST_DB_NAME=sentinelops_test."
+            + ". There are no defaults. Point the TEST_DB_* settings at a "
+            "throwaway PostgreSQL instance on a loopback address and a "
+            "non-default port, with a database name ending in _test.",
+            missing=missing,
         )
 
     host = env["TEST_DB_HOST"].strip()
@@ -103,18 +117,43 @@ def load_test_db_config(env: Mapping[str, str]) -> TestDbConfig:
 def assert_engine_targets_config(url, config: TestDbConfig) -> None:
     """Ensure an application engine URL points exactly at the test database.
 
-    Used before the per-test TRUNCATE so a misconfigured app engine can never
-    be wiped. ``url`` is a SQLAlchemy URL (or anything with the same fields).
+    Used before anything touches the app engine (migrations, TRUNCATE) so a
+    misconfigured engine can never be wiped. ``url`` is a SQLAlchemy URL.
+    Fails closed: the driver, user, host, port and database must all match the
+    validated config, and the URL must carry no query parameters at all (a
+    ``?host=...&port=...`` or ``?dbname=...`` would override the parts above).
     """
-    actual = (url.host, int(url.port) if url.port else None, url.database)
-    expected = (config.host, config.port, config.name)
+    drivername = getattr(url, "drivername", None)
+    if drivername != EXPECTED_DRIVERNAME:
+        raise UnsafeTestDatabaseConfig(
+            f"Refusing application engine with driver {drivername!r}: "
+            f"expected {EXPECTED_DRIVERNAME!r}."
+        )
+
+    query = getattr(url, "query", None)
+    if query is None or len(query) != 0:
+        raise UnsafeTestDatabaseConfig(
+            "Refusing application engine URL that carries query parameters "
+            f"({sorted(query) if query else 'unreadable'}): they can override "
+            "the validated host, port or database."
+        )
+
+    port = getattr(url, "port", None)
+    actual = (
+        getattr(url, "username", None),
+        getattr(url, "host", None),
+        int(port) if port else None,
+        getattr(url, "database", None),
+    )
+    expected = (config.user, config.host, config.port, config.name)
     if actual != expected:
         raise UnsafeTestDatabaseConfig(
-            f"Refusing to modify {actual}: the application engine does not "
-            f"point at the validated test database {expected}."
+            f"Refusing to modify (user, host, port, database) = {actual}: the "
+            f"application engine does not point at the validated test "
+            f"database {expected}."
         )
-    validate_database_name(url.database)
-    validate_port(url.port)
+    validate_database_name(actual[3])
+    validate_port(actual[2])
 
 
 def connect_admin(config: TestDbConfig, connect: Callable):
@@ -157,3 +196,34 @@ def drop_test_database(admin, config: TestDbConfig) -> None:
 def create_test_database(admin, config: TestDbConfig) -> None:
     validate_database_name(config.name)
     admin.execute(f'CREATE DATABASE "{config.name}"')
+
+
+def prepare_test_database(
+    config: TestDbConfig,
+    engine_url,
+    connect: Callable,
+    migrate: Callable[[], None],
+    unreachable: tuple = (),
+) -> None:
+    """Everything ``pg_ready`` does before the tests run, in a fixed order.
+
+    1. The application engine must point at the validated test database.
+       This happens before any connection and before any migration.
+    2. Connect to the validated server. Safety rejections are always
+       re-raised; only an exception type listed in ``unreachable`` becomes
+       ServerUnavailable (the caller may skip on that); anything else
+       propagates unchanged.
+    3. Verify the server port, then DROP and CREATE the test database.
+    4. Run migrations.
+    """
+    assert_engine_targets_config(engine_url, config)
+    try:
+        admin = connect_admin(config, connect)
+    except UnsafeTestDatabaseConfig:
+        raise
+    except unreachable as error:
+        raise ServerUnavailable(str(error)) from error
+    with admin:
+        drop_test_database(admin, config)
+        create_test_database(admin, config)
+    migrate()

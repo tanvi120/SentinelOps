@@ -75,27 +75,35 @@ def _admin_connect():
 
 @pytest.fixture(scope="session")
 def pg_ready():
+    # Validate the configuration first: nothing below (psycopg, alembic or the
+    # application engine) is imported until the configuration is known safe.
     db_config = _require_config()
 
-    try:
-        admin = _admin_connect()
-    except Exception as error:  # pragma: no cover - environment dependent
-        pytest.skip(f"PostgreSQL test server unavailable: {error}")
-
-    with admin:
-        db_safety.drop_test_database(admin, db_config)
-        db_safety.create_test_database(admin, db_config)
-
+    import psycopg
     from alembic import command
     from alembic.config import Config
 
-    config = Config(str(ROOT / "alembic.ini"))
-    config.set_main_option("script_location", str(ROOT / "migrations"))
-    command.upgrade(config, "head")
+    from database.connection import engine
+
+    def migrate():
+        config = Config(str(ROOT / "alembic.ini"))
+        config.set_main_option("script_location", str(ROOT / "migrations"))
+        command.upgrade(config, "head")
+
+    try:
+        # Validates the engine target first, then connects, drops, creates and
+        # migrates. Safety rejections propagate; only an unreachable server skips.
+        db_safety.prepare_test_database(
+            db_config,
+            engine.url,
+            psycopg.connect,
+            migrate,
+            unreachable=(psycopg.OperationalError,),
+        )
+    except db_safety.ServerUnavailable as error:
+        pytest.skip(f"PostgreSQL test server unavailable: {error}")
 
     yield
-
-    from database.connection import engine
 
     engine.dispose()
 
