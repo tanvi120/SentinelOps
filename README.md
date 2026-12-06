@@ -18,7 +18,7 @@ All of the following are implemented in this repository:
 - **AI root-cause analysis** – `ai_engine.py` calls Groq (`openai/gpt-oss-20b`) and returns a structured RCA stored as an investigation.
 - **Remediation proposals** – create and fetch remediation actions per incident.
 - **Human approval workflow** – request, approve or reject an action.
-- **Guarded execution** – approved actions are executed through an allow-list. Currently the only allowed action is `MEMORY_DIAGNOSTICS`, which is **read-only** (it collects process memory information).
+- **Guarded execution** – approved actions are executed through an allow-list. Currently, two actions are supported: `MEMORY_DIAGNOSTICS` (read-only process memory diagnostics) and `RESET_DEMO_APP` (triggers recovery for an explicitly allow-listed demo application).
 - **Recovery verification** – re-checks metrics after an action and records whether the system recovered.
 
 ## Architecture
@@ -67,7 +67,7 @@ SentinelOps/
 ├── schemas/                # Pydantic schemas
 ├── services/               # business logic used by the routers
 ├── migrations/             # Alembic migrations
-├── sample_application/     # sample app to monitor, with failure simulation
+├── sample_application/     # FastAPI sample application monitored by SentinelOps
 ├── research_data.txt       # scraped Apache HTTP Server docs (see note below)
 ├── olostep_research.py     # script that regenerates research_data.txt
 ├── test_groq.py, test_gemini.py, test_olostep.py   # manual API connectivity scripts
@@ -80,8 +80,8 @@ SentinelOps/
 
 - Python 3.12 (developed and tested with 3.12.6)
 - PostgreSQL (a local server you can create a database on)
-- A [Groq](https://console.groq.com) API key (required – the application will not start without it)
-
+- A [Groq](https://console.groq.com) API key (optional; required only for live AI-powered root-cause analysis)
+  
 ## Installation
 
 ```bash
@@ -258,4 +258,6 @@ python -m database.test_connection   # needs PostgreSQL
 
 ## License
 
-No license has been chosen yet. Add a `LICENSE` file before others reuse the code.
+## License
+
+No open-source license has been selected for this project yet. All rights remain with the respective copyright holders. Please contact the project owners for permission before reusing, modifying, or distributing this code.
